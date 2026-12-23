@@ -1,0 +1,26 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up HomeScan",
+        "description": "Pick the user the HomeScan app signs in as. Only that user can send a plan. An ordinary user is enough, so there's no need for an admin.",
+        "data": { "user_id": "User" }
+      },
+      "reconfigure": {
+        "title": "Change the user",
+        "description": "Pick the user the HomeScan app signs in as. The plan and its sensors stay.",
+        "data": { "user_id": "User" }
+      }
+    },
+    "abort": {
+      "reconfigure_successful": "HomeScan now listens to that user."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "floor_area": { "name": "Floor area" },
+      "volume": { "name": "Volume" },
+      "storey_floor_area": { "name": "{storey} floor area" }
+    }
+  }
+}
