@@ -2,8 +2,11 @@
 
 import asyncio
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from homeassistant.components import frontend, panel_custom
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
@@ -12,7 +15,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from . import websocket
-from .const import DOMAIN
+from .const import DOMAIN, RELOADING_PLAN
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -38,6 +41,9 @@ def plan_store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up the commands the app uses."""
     hass.data[DOMAIN] = asyncio.Lock()
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig("/homescan-panel.js", str(Path(__file__).with_name("panel.js")), False)]
+    )
     websocket.async_setup(hass)
     return True
 
@@ -47,12 +53,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeScanEntry) -> bool:
     store = plan_store(hass, entry)
     entry.runtime_data = HomeScanData(store, await store.async_load())
     await hass.config_entries.async_forward_entry_setups(entry, [Platform.SENSOR])
+    if hass.data.get(RELOADING_PLAN) == entry.entry_id:
+        return True
+    await panel_custom.async_register_panel(
+        hass, frontend_url_path=DOMAIN, webcomponent_name="homescan-panel", sidebar_title="HomeScan",
+        sidebar_icon="mdi:floor-plan", module_url="/homescan-panel.js", require_admin=False, embed_iframe=False,
+    )
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HomeScanEntry) -> bool:
     """Unload HomeScan."""
-    return await hass.config_entries.async_unload_platforms(entry, [Platform.SENSOR])
+    if not await hass.config_entries.async_unload_platforms(entry, [Platform.SENSOR]):
+        return False
+    if hass.data.get(RELOADING_PLAN) != entry.entry_id:
+        frontend.async_remove_panel(hass, DOMAIN)
+    return True
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: HomeScanEntry) -> None:

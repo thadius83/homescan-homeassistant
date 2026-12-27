@@ -1,6 +1,7 @@
 """Constants for HomeScan."""
 
 DOMAIN = "homescan"
+RELOADING_PLAN = "homescan_reloading_plan"
 
 CONF_USER_ID = "user_id"
 

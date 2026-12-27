@@ -1,0 +1,93 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HomeScan panel test</title>
+<style>
+  html,body{height:100%}
+  body{margin:0;--primary-background-color:#f4f6fa;--primary-text-color:#202129;--primary-color:#0578a6;
+    --card-background-color:white;--secondary-text-color:#58616a;--divider-color:#d4d7dd}
+  .dark{--primary-background-color:#111;--primary-text-color:#ededed;--primary-color:#14b7ef;
+    --card-background-color:#1d1d1d;--secondary-text-color:#aaa;--divider-color:#353535}
+</style>
+<homescan-panel></homescan-panel>
+<script src="../custom_components/homescan/panel.js"></script>
+<script>
+  // Stand in for the HA shell. No network or credentials. Run by opening this file.
+  customElements.define("ha-icon",class extends HTMLElement {
+    static observedAttributes = ["icon"];
+    attributeChangedCallback(_,old,id) {
+      this.textContent = ({"mdi:stairs":"↗","mdi:lightbulb":"☀","mdi:flash":"ϟ","mdi:lock-outline":"▴",
+        "mdi:motion-sensor":"♙","mdi:floor-plan":"◫","mdi:door":"▯","mdi:power-socket-au":"⊙"})[id] || "•";
+    }
+  });
+  function box(x,y,w,h) { return [[x,y],[x+w,y],[x+w,y+h],[x,y+h]]; }
+  function room(name,points,marks) {
+    const walls = points.map((p,i) => [p,points[(i+1)%4]]);
+    return {name,layout:{floors:[points],walls,marks,doors:[],openings:[],windows:[],furniture:[],stairs:[]}};
+  }
+  const mark = (x,y,entity,params={}) => ({at:[x,y],entity,kind:"other",control:"default",...params});
+  const living = room("Living",box(0,0,4,3.6),[
+    mark(2,1.1,"light.lamp"),mark(3.6,2.35,"switch.tv",{meter:"sensor.tv",group:"Entertainment"})]);
+  const garage = room("Garage",box(5.8,2,4.7,4.6),[
+    mark(9,3,"switch.server",{always_on:true,control:"show",meter:"sensor.server",group:"Servers"}),
+    mark(7.4,4.9,"binary_sensor.motion"),mark(9.9,4.8,"lock.gate",{control:"single"})]);
+  const hall = room("Hall",box(4,0,1.8,6.6),[]);
+  hall.layout.stairs.push({outline:box(4.1,1.1,1.3,2.7),destination:"up"});
+  const kitchen = room("Kitchen",box(0,3.6,4,3),[mark(1.1,4.4,"fan.stove")]);
+  const laundry = room("Laundry",box(5.8,0,4.7,2),[mark(8.9,.9,"switch.washer",{meter:"sensor.washer"})]);
+  living.layout.windows.push([[.8,0],[2.2,0]]);
+  living.layout.furniture.push(box(.3,.55,.75,2.35));
+  living.layout.doors.push([[4,.5],[4,1.4]]);
+  kitchen.layout.furniture.push(box(.25,6,3.5,.5));
+  const bed = room("Bedroom",box(0,0,5,4),[mark(1,1,"media_player.music"),mark(3,1,"switch.desk",{control:"single"})]);
+  bed.layout.stairs.push({outline:box(.2,2,1.1,2),destination:"ground"});
+  const plan = {house:"sensor.load",storeys:[
+    {id:"ground",name:"Ground floor",rooms:[living,kitchen,hall,garage,laundry]},
+    {id:"up",name:"Upstairs",rooms:[bed]}]};
+  const s = (state,unit="W",device_class) => ({state,attributes:{unit_of_measurement:unit,device_class}});
+  const states = {"light.lamp":s("on"),"fan.stove":s("off"),"switch.tv":s("off"),"switch.server":s("on"),
+    "sensor.tv":s("127"),"sensor.server":s("0.213","kW"),"sensor.load":s("3.41","kW"),
+    "sensor.washer":s("unavailable"),"switch.washer":s("unavailable"),"binary_sensor.motion":s("on",null,"motion"),
+    "media_player.music":s("playing"),"switch.desk":s("off"),"lock.gate":s("locked")};
+  const panel = document.querySelector("homescan-panel"), calls = [], events = {};
+  panel.hass = {states, connection:{
+    addEventListener:(event,fn)=>events[event]=fn,removeEventListener:event=>delete events[event],
+    subscribeEvents:async(fn,event)=>{events[event]=fn;return ()=>delete events[event]}
+  },callWS:async cmd=>cmd.type==="homescan/plan/get"?plan:null,callService:async(...args)=>calls.push(args)};
+  const root = panel.shadowRoot;
+  const find = q=>root.querySelector(q), tap = id=>find('[title^="'+id+'"]').click();
+  const update = patch=>panel.hass = {...panel.ha,states:{...panel.ha.states,...patch}};
+  const expect = (v,msg)=>{if(!v) throw Error(msg)};
+  async function checkPanel() {
+    const text = find("main").textContent;
+    for(const value of ["3.41 kW","340 W","2 of 3 plugs","3.07 kW","Motion now","Missing","213 W"])
+      expect(text.includes(value),value);
+    expect(root.querySelectorAll(".lit").length===1,"always-on must not light the garage");
+    tap("lock.gate");tap("switch.server");tap("switch.washer");
+    expect(!calls.length,"blocked control");
+    tap("switch.tv");expect(!calls.length && find(".armed"),"needs confirmation");
+    tap("switch.tv");expect(calls.length===1 && calls[0][1]==="turn_on","second tap");
+    expect(find(".pending") && !find(".pending.on"),"no optimistic state");
+    update({"switch.tv":s("on")});
+    expect(!find(".pending") && find('[title^="switch.tv"]').classList.contains("on"),"live state");
+    tap("Go to Upstairs");tap("media_player.music");tap("switch.desk");
+    expect(calls[1][1]==="media_pause" && calls[2][1]==="turn_on","media and single tap");
+    tap("Go to Ground");tap("light.lamp");tap("fan.stove");
+    expect(calls[3][1]==="turn_off" && calls[4][1]==="turn_on","lights and fans");
+    events.disconnected();
+    expect(!find(".pin") && !find("main").textContent.includes("3.41"),"lost connection");
+    await events.ready();
+    const name = living.name;
+    living.name = "<img src=x onerror=alert(1)>";
+    await panel.load();
+    expect(!find("img") && find("main").textContent.includes("<img"),"plain text");
+    living.name = name;
+    update(states);
+    tap("light.lamp");
+    await new Promise(resolve=>setTimeout(resolve,5100));
+    expect(find("main").textContent.includes("No response"),"timeout");
+    panel.go("ground");
+    return "passed";
+  }
+  if (new URLSearchParams(location.search).has("dark")) document.body.classList.add("dark");
+  window.__ready = true;
+</script>

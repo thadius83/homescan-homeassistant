@@ -4,12 +4,18 @@
       "user": {
         "title": "Set up HomeScan",
         "description": "Pick the user the HomeScan app signs in as. Only that user can send a plan. An ordinary user is enough, so there's no need for an admin.",
-        "data": { "user_id": "User" }
+        "data": {
+          "user_id": "User",
+          "allow_changes": "Allow the paired user to add floors and areas and move areas, devices or entities"
+        }
       },
       "reconfigure": {
-        "title": "Change the user",
+        "title": "Configure HomeScan",
         "description": "Pick the user the HomeScan app signs in as. The plan and its sensors stay.",
-        "data": { "user_id": "User" }
+        "data": {
+          "user_id": "User",
+          "allow_changes": "Allow the paired user to add floors and areas and move areas, devices or entities"
+        }
       }
     },
     "abort": {
